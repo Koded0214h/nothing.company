@@ -6,6 +6,15 @@ import type { Assets } from "./assets";
 import { film, useFilm } from "./state";
 import { smooth, walker } from "./path";
 
+/** Sunlight grazing an edge is far brighter than the frame and thinner than a pixel, which breaks into dashes. */
+const SOFT_RIM = "outgoingLight = min(outgoingLight, vec3(0.5, 0.36, 0.25));\n#include <opaque_fragment>";
+const plain = (color: string, roughness: number) => {
+  const m = new MeshStandardMaterial({ color, roughness });
+  m.onBeforeCompile = (s) => void (s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", SOFT_RIM));
+  m.customProgramCacheKey = () => "film-plain";
+  return m;
+};
+
 const cloth = (color: string, sway: { value: Vector3 }) => {
   const m = new MeshStandardMaterial({ color: new Color(color), roughness: 0.96, side: DoubleSide });
   m.onBeforeCompile = (s) => {
@@ -25,7 +34,7 @@ const cloth = (color: string, sway: { value: Vector3 }) => {
       .replace("#include <common>", "#include <common>\nvarying vec3 vOwn;\nfloat grain(vec3 p) { return fract(sin(dot(floor(p), vec3(12.9, 78.2, 37.7))) * 43758.5); }")
       .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 0.82 + 0.36 * grain(vOwn * 420.0);")
       // Wool catches light at its edges.
-      .replace("#include <opaque_fragment>", "float nap = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);\noutgoingLight += nap * irradianceNap;\n#include <opaque_fragment>")
+      .replace("#include <opaque_fragment>", `float nap = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);\noutgoingLight += nap * irradianceNap;\n${SOFT_RIM}`)
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nvec3 irradianceNap = reflectedLight.indirectDiffuse * 2.5;");
   };
   return m;
@@ -41,10 +50,10 @@ export function Visitor({ assets, env, root }: { assets: Assets; env: Texture | 
   const m = useMemo(
     () => ({
       coat: cloth("#1b1a1c", sway),
-      legs: new MeshStandardMaterial({ color: "#131316", roughness: 0.95 }),
-      skin: new MeshStandardMaterial({ color: "#8a5f47", roughness: 0.62 }),
-      hair: new MeshStandardMaterial({ color: "#120e0c", roughness: 0.5 }),
-      shoe: new MeshStandardMaterial({ color: "#0e0c0b", roughness: 0.3 }),
+      legs: plain("#131316", 0.95),
+      skin: plain("#8a5f47", 0.62),
+      hair: plain("#120e0c", 0.5),
+      shoe: plain("#0e0c0b", 0.3),
     }),
     [sway],
   );
