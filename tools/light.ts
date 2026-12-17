@@ -5,6 +5,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
+import { gzipSync } from "node:zlib";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { ATLAS, BLOCKS, HALL, OCCLUDERS, SLOT, SUN, SUN_LIGHT, WELL, faceAxes, layout, sky } from "../src/film/room.ts";
 
@@ -188,7 +189,7 @@ if (!isMainThread) {
       const q = (v: number) => Math.min(511, Math.round(v / k));
       packed[i] = (q(r) | (q(g) << 9) | (q(b) << 18) | (e << 27)) >>> 0;
     }
-    writeFileSync(new URL("../public/film/light.bin", import.meta.url), packed);
+    writeFileSync(new URL("../public/film/light.bin", import.meta.url), gzipSync(packed, { level: 9 }));
     console.log(`done in ${((Date.now() - started) / 1000).toFixed(0)}s`);
     void workers;
   };

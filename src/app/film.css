@@ -7,9 +7,13 @@ h1, h2, p { margin: 0; font-weight: 300; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0.4rem 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--warm); outline-offset: 5px; }
 
+/* From Lenis: the page is held still until the opening has played. */
+html.lenis, html.lenis body { height: auto; }
+.lenis.lenis-stopped { overflow: clip; }
+
 .screen { position: fixed; inset: 0; }
 .screen canvas { touch-action: pan-y; }
-.roll { height: 1100vh; pointer-events: none; }
+.roll { height: 1800vh; pointer-events: none; }
 
 .titles { position: fixed; inset: 0; z-index: 1; pointer-events: none; text-shadow: 0 0 1.4rem rgb(0 0 0 / 0.55); }
 .titles button:not(:disabled) { pointer-events: auto; }
@@ -47,10 +51,40 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0.
 .end[data-on="true"] { visibility: visible; }
 .end h2 { font-size: clamp(3.4rem, 13vw, 12rem); line-height: 0.95; letter-spacing: -0.02em; }
 .end p { font-size: clamp(1.1rem, 1.7vw, 1.5rem); font-weight: 400; }
-.end button { border-bottom: 1px solid var(--dim); }
+.titles { transition: color 0.5s; }
+/* Inside the void everything is white, so the words turn dark. */
+.titles[data-white="true"] { --light: #17130f; --dim: rgb(23 19 15 / 0.74); --warm: #8a4a12; color: var(--light); text-shadow: 0 0 1.2rem rgb(255 255 255 / 0.8); }
+
+/* Mist behind the words, so whatever floats past never makes them hard to read. */
+.titles[data-white="true"] .line::before { content: ""; position: absolute; z-index: -1; inset: -5rem -9rem -5rem -5rem; background: radial-gradient(closest-side, rgb(240 239 237 / 0.9) 35%, rgb(240 239 237 / 0)); }
+
+.eater { position: absolute; inset: 60% 0 auto; display: grid; justify-items: center; gap: 0.45rem; padding: 0 1.25rem; text-align: center; opacity: 0; visibility: hidden; transition: opacity 0.8s, visibility 0.8s; }
+.eater[data-on="true"] { opacity: 1; visibility: visible; pointer-events: auto; }
+.eater label { font-size: clamp(1.3rem, 2.1vw, 1.9rem); }
+.eater input { width: min(90vw, 9.5em); padding: 0 0 0.1em; border: 0; border-bottom: 1px solid var(--dim); border-radius: 0; background: none; color: inherit; text-align: center; font: 300 clamp(2.2rem, min(5vw, 8vh), 4.6rem)/1.2 Jost, "Century Gothic", sans-serif; caret-color: var(--warm); text-shadow: none; }
+.eater input:focus { outline: 0; border-bottom-color: var(--light); }
+.eater input::placeholder { color: rgb(23 19 15 / 0.34); }
+.eater button[type="submit"] { margin-top: 0.5rem; padding: 0.55rem 1.5rem; background: #17130f; color: #f7f3ec; text-shadow: none; transition: opacity 0.2s; }
+.eater button[type="submit"]:disabled { opacity: 0.35; cursor: default; }
+.eater p { min-height: 1.5em; font-weight: 400; color: var(--dim); }
+.eater .back { margin-top: 0.4rem; border-bottom: 1px solid var(--dim); padding-bottom: 0.1rem; }
 .cue { position: absolute; right: clamp(1.25rem, 3vw, 2.75rem); bottom: clamp(2.5rem, 8vh, 5rem); font-weight: 400; color: var(--dim); }
-.loading { position: absolute; left: clamp(1.25rem, 3vw, 2.75rem); bottom: clamp(2.5rem, 8vh, 5rem); font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
+/* Loading: what is being put in place, how far along it is, and a line that fills. */
+.loading { position: absolute; inset: auto clamp(1.25rem, 3vw, 2.75rem) clamp(1.5rem, 4vh, 2.5rem); opacity: 0; transition: opacity 0.6s ease; }
+.loading[data-on="true"] { opacity: 1; }
+.loading p { font-weight: 400; font-size: clamp(1.1rem, 1.6vw, 1.45rem); color: var(--dim); animation: arrive 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.loading b { display: flex; align-items: baseline; margin: 0.1rem 0 0.6rem -0.05em; font-weight: 300; font-size: clamp(4.5rem, 11vw, 10rem); line-height: 0.95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.loading small { margin-left: 0.12em; font-size: 0.32em; letter-spacing: 0; color: var(--dim); }
+.loading i { display: block; height: 1px; background: rgb(244 235 223 / 0.16); }
+.loading i span { display: block; height: 100%; background: var(--light); transform-origin: left; scale: 0 1; }
+@keyframes arrive { from { opacity: 0; translate: 0 0.6rem; } }
+.titles nav { transition: opacity 0.9s; }
+.titles[data-ready="false"] nav { opacity: 0; visibility: hidden; }
 
 .transcript { max-width: 38rem; padding: clamp(1.5rem, 6vw, 5rem); font-size: 1.25rem; }
 .transcript > * { margin-bottom: 1.1rem; }
-@media (max-width: 40rem) { .titles nav { gap: 1.1rem; font-size: 0.95rem; } .cue { display: none; } .line { left: clamp(1.25rem, 3vw, 2.75rem); top: auto; bottom: 3rem; translate: none; } }
+@media (max-width: 40rem) {
+  /* Words sit at the foot of a phone, often on top of the light. */
+  .titles::after { content: ""; position: absolute; z-index: -1; inset: auto 0 0; height: 45%; background: linear-gradient(transparent, rgb(8 7 6 / 0.72) 75%); opacity: 0; transition: opacity 0.9s; }
+  .titles[data-ready="true"][data-white="false"]::after { opacity: 1; }
+ .titles nav { gap: 1.1rem; font-size: 0.95rem; } .cue { display: none; } .line { left: clamp(1.25rem, 3vw, 2.75rem); top: auto; bottom: 3rem; translate: none; } }

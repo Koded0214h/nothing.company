@@ -1,90 +1,23 @@
 "use client";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
-  AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, Color, CubeCamera, CylinderGeometry, ExtrudeGeometry, Group, HalfFloatType,
-  InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PMREMGenerator, Path, ShaderMaterial, Shape, Vector2,
-  Vector3, WebGLCubeRenderTarget, type Texture,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, CubeCamera, Group, HalfFloatType, MeshStandardMaterial, PMREMGenerator, ShaderMaterial,
+  WebGLCubeRenderTarget, type Material, type Texture, type WebGLRenderTarget, type WebGLRenderer,
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Assets } from "./assets";
 import { MACHINE } from "./room.ts";
-import { TURN_TO_FINISH, extracted, film, handsOn, useFilm } from "./state";
+import { TURN_TO_FINISH, emptied, extracted, film, handsOn, nothing, opening, useFilm } from "./state";
 import { smooth } from "./path";
+import { stone } from "./Wonders";
 
-export const RING = 1.42;
+export const RING = 1.45;
 
 const bar = (w: number, h: number, d: number, x: number, y: number, z: number, r = 0.012) =>
   new RoundedBoxGeometry(w, h, d, 3, r).translate(x, y, z);
 
-/** A machined ring: chamfered, stepped and grooved. */
-function ringGeometry() {
-  const a = 1.27;
-  const b = 1.53;
-  const t = 0.085;
-  const c = 0.012;
-  const g = 0.008;
-  const profile: [number, number][] = [
-    [a + c, -t], [1.33, -t], [1.335, -t + g], [1.35, -t + g], [1.355, -t], [1.46, -t], [1.465, -t + g], [1.475, -t + g], [1.48, -t], [b - c, -t], [b, -t + c],
-    [b, -0.03], [b - 0.018, -0.022], [b - 0.018, 0.022], [b, 0.03],
-    [b, t - c], [b - c, t], [1.48, t], [1.475, t - g], [1.465, t - g], [1.46, t], [1.355, t], [1.35, t - g], [1.335, t - g], [1.33, t], [a + c, t], [a, t - c], [a, -t + c], [a + c, -t],
-  ];
-  // Repeated points keep the edges crisp.
-  const points = profile.flatMap(([x, y]) => [new Vector2(x, y)]);
-  const lathe = new LatheGeometry(points, 220).toNonIndexed();
-  lathe.computeVertexNormals();
-  return smoothAround(lathe).rotateX(Math.PI / 2);
-}
-
-/** Facets around the ring get round normals again, while the profile stays sharp. */
-function smoothAround(g: BufferGeometry) {
-  const p = g.attributes.position;
-  const n = g.attributes.normal;
-  const v = new Vector3();
-  const f = new Vector3();
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    f.fromBufferAttribute(n, i);
-    const mid = new Vector3();
-    const t = i - (i % 3);
-    for (let k = 0; k < 3; k++) mid.add(new Vector3().fromBufferAttribute(p, t + k));
-    const out = Math.sign(f.x * mid.x + f.z * mid.z) * Math.hypot(f.x, f.z);
-    const l = Math.hypot(v.x, v.z);
-    n.setXYZ(i, (v.x / l) * out, f.y, (v.z / l) * out);
-  }
-  return g;
-}
-
-function cradle() {
-  const list: BufferGeometry[] = [];
-  // Rear pylon and the arm that holds the cube.
-  list.push(bar(0.3, 2.0, 0.36, 0, -0.65, -1.62, 0.02), bar(0.16, 0.16, 0.95, 0, 0, -1.02, 0.02), bar(0.42, 0.42, 0.05, 0, 0, -0.56, 0.015));
-  // Base and the two roller housings the ring rests in.
-  list.push(bar(2.3, 0.13, 0.62, 0, -1.585, 0, 0.02));
-  for (const s of [-1, 1]) {
-    list.push(bar(0.4, 0.34, 0.1, s * 0.82, -1.38, 0.2, 0.02), bar(0.4, 0.34, 0.1, s * 0.82, -1.38, -0.2, 0.02));
-    for (const z of [-0.265, 0.265]) for (const [x, y] of [[-0.13, -0.1], [0.13, -0.1], [-0.13, 0.1], [0.13, 0.1]])
-      list.push(new CylinderGeometry(0.016, 0.016, 0.02, 6).rotateX(Math.PI / 2).translate(s * 0.82 + x, -1.38 + y, z));
-  }
-  return merge(list);
-}
-function rollers() {
-  return merge([-1, 1].flatMap((s) => {
-    const a = new Vector3(s * 0.82, -1.39, 0);
-    return [new CylinderGeometry(0.085, 0.085, 0.26, 40).rotateX(Math.PI / 2).translate(a.x, a.y, a.z), new CylinderGeometry(0.03, 0.03, 0.56, 24).rotateX(Math.PI / 2).translate(a.x, a.y, a.z)];
-  }));
-}
-/** Twelve blades reaching in towards the cube, like an iris. */
-function blades() {
-  const s = new Shape();
-  s.moveTo(-0.075, 0).lineTo(0.075, 0).lineTo(0.03, -0.34).lineTo(-0.012, -0.34).closePath();
-  const hole = new Path();
-  hole.moveTo(-0.035, -0.05).lineTo(0.035, -0.05).lineTo(0.014, -0.2).lineTo(-0.012, -0.2).closePath();
-  s.holes.push(hole);
-  const one = new ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 2 }).translate(0, 1.275, -0.015);
-  return merge(Array.from({ length: 12 }, (_, i) => one.clone().rotateZ((i / 12) * Math.PI * 2)));
-}
 function merge(list: BufferGeometry[]) {
   return mergeGeometries(
     list.map((g) => {
@@ -117,65 +50,91 @@ function steel(color: string, rough: number, scan: Texture, wear = 0.25) {
   return m;
 }
 
-export function Machine({ assets, hide, onCaptured }: { assets: Assets; hide: React.RefObject<Group | null>; onCaptured: (env: Texture) => void }) {
+const blankCube = () => new WebGLCubeRenderTarget(256, { type: HalfFloatType, generateMipmaps: true });
+export type Reflections = { env: WebGLRenderTarget; maker: PMREMGenerator; materials: Material[] };
+/**
+ * Reflections start out black and are filled in on the third frame. Materials have them from the beginning, because
+ * adding them later compiles every shader again. Nothing is drawn here: the maker's own shaders are only collected,
+ * so that they can be compiled in the background with the rest.
+ */
+export function blankReflections(gl: WebGLRenderer): Reflections {
+  const maker = new PMREMGenerator(gl);
+  const inside = maker as unknown as { _renderCube?: (target: unknown, level: number, m: Material) => void };
+  const materials = new Set<Material>();
+  inside._renderCube = (_, __, m) => void materials.add(m);
+  const cube = blankCube();
+  const env = maker.fromCubemap(cube.texture);
+  delete inside._renderCube;
+  cube.dispose();
+  gl.initRenderTarget(env);
+  return { env, maker, materials: [...materials] };
+}
+
+export function Machine({ assets, hide, reflections }: { assets: Assets; hide: React.RefObject<Group | null>; reflections: Reflections }) {
+  const { env, maker } = reflections;
   const root = useRef<Group>(null);
   const ring = useRef<Group>(null);
+  const middle = useRef<Group>(null);
   const inner = useRef<Group>(null);
-  const ticks = useRef<InstancedMesh>(null);
-  const bolts = useRef<InstancedMesh>(null);
-  const voidBox = useRef<Mesh>(null);
+  const halo = useRef<Group>(null);
+  const cube = useRef<Group>(null);
   const captured = useRef(0);
   const { gl, scene } = useThree();
 
-  const g = useMemo(() => ({ ring: ringGeometry(), cradle: cradle(), rollers: rollers(), blades: blades() }), []);
   const m = useMemo(
     () => ({
-      steel: steel("#c9c5be", 0.26, assets.metal, 0.35),
+      steel: steel("#b9b4ac", 0.27, assets.metal, 0.35),
       dark: steel("#3b3a3a", 0.42, assets.metal, 0.3),
-      bronze: steel("#a8794c", 0.3, assets.metal, 0.3),
+      bronze: steel("#b07c48", 0.28, assets.metal, 0.3),
     }),
     [assets],
   );
+  for (const x of Object.values(m)) {
+    x.envMap = env.texture;
+    x.envMapIntensity = 1.25;
+  }
+  const rock = useMemo(() => stone(assets, 0.4, 0.8), [assets]);
 
-  useEffect(() => {
-    const x = new Matrix4();
-    const n = 120;
-    for (let i = 0; i < n; i++) {
-      const long = i % 10 === 0;
-      const a = (i / n) * Math.PI * 2;
-      x.makeRotationZ(a).multiply(new Matrix4().makeTranslation(0, 1.432 - (long ? 0.012 : 0), 0.0855)).scale(new Vector3(1, long ? 2 : 1, 1));
-      ticks.current?.setMatrixAt(i, x);
-    }
-    for (let i = 0; i < 24; i++) {
-      x.makeRotationZ(((i + 0.5) / 24) * Math.PI * 2).multiply(new Matrix4().makeTranslation(0, 1.302, 0.088)).multiply(new Matrix4().makeRotationX(Math.PI / 2));
-      bolts.current?.setMatrixAt(i, x);
-    }
-    if (ticks.current) ticks.current.instanceMatrix.needsUpdate = true;
-    if (bolts.current) bolts.current.instanceMatrix.needsUpdate = true;
-  }, []);
-
-  useFrame((_, rawDt) => {
+  useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
-    const e = extracted();
+    const t = clock.elapsedTime;
     const live = handsOn();
-    if (live && film.holding && e < 1) film.spin += dt * 2.6;
+    if (live && film.holding && extracted() < 1) film.spin += dt * 2.6;
     film.spin *= Math.exp(-dt * (film.holding ? 0.9 : 1.6));
     if (!live && Math.abs(film.spin) < 0.01) film.spin = 0;
     film.turn = Math.min(TURN_TO_FINISH, Math.max(0, film.turn + film.spin * dt));
     if (film.turn <= 0 || film.turn >= TURN_TO_FINISH) film.spin *= Math.exp(-dt * 12);
-    if (ring.current) ring.current.rotation.z = -film.turn;
-    if (inner.current) inner.current.rotation.z = film.turn * 1.6;
-    if (voidBox.current) (voidBox.current.material as MeshBasicMaterial).opacity = smooth(0.36, 0.8, e);
+    const e = emptied();
+    const turn = e * TURN_TO_FINISH;
+    if (ring.current) ring.current.rotation.z = -turn;
+    // The inner rings never quite rest, and tumble once the ring is turned.
+    middle.current?.rotation.set(0.3 + Math.sin(t * 0.21) * 0.1 + turn * 0.5, 0.2 + Math.sin(t * 0.16) * 0.12, turn * 1.1 + t * 0.06);
+    inner.current?.rotation.set(-0.5 - turn * 0.9 + Math.sin(t * 0.26) * 0.08, 0.5 + turn * 0.35 - t * 0.05, -turn * 1.5);
 
-    const stage = e >= 0.995 ? 3 : e > 0.66 ? 2 : e > 0.33 ? 1 : 0;
+    // What is left over: first the size of a fist, then most of the cube, then loose in the hall.
+    const free = smooth(0.87, 1, film.p) * smooth(0.95, 1, e);
+    nothing.radius = smooth(0.4, 1, e) * 0.4 + free * 6.6;
+    nothing.at.set(MACHINE[0], MACHINE[1] + free * 5.0, MACHINE[2] - free * 1.2);
+    if (halo.current) {
+      halo.current.position.set(0, 1.55 + free * 3.45 + Math.sin(t * 0.3) * 0.04, -1.9 + free * 0.7);
+      halo.current.scale.setScalar(1 + free * 1.5);
+      halo.current.rotation.z = -t * 0.018 - turn * 0.12;
+    }
+    if (cube.current) {
+      cube.current.position.y = Math.sin(t * 0.6) * 0.018;
+      cube.current.rotation.y = Math.sin(t * 0.23) * 0.05;
+    }
+
+    const d = extracted();
+    const stage = d >= 0.995 ? 3 : d > 0.66 ? 2 : d > 0.33 ? 1 : 0;
     const ui = useFilm.getState();
     if (ui.stage !== stage || ui.hands !== live) useFilm.setState({ stage, hands: live });
-  });
+  }, -15);
 
   // One look around from inside the cube gives the steel its real surroundings.
   useFrame(() => {
-    if (captured.current++ !== 3 || !root.current) return;
-    const target = new WebGLCubeRenderTarget(256, { type: HalfFloatType, generateMipmaps: true });
+    if (!opening.real || captured.current++ !== 3 || !root.current) return;
+    const target = blankCube();
     const eye = new CubeCamera(0.05, 400, target);
     eye.position.set(MACHINE[0], MACHINE[1], MACHINE[2] + 0.9);
     const seen = [root.current, hide.current].filter((o) => o !== null);
@@ -183,49 +142,32 @@ export function Machine({ assets, hide, onCaptured }: { assets: Assets; hide: Re
     seen.forEach((o) => (o.visible = false));
     eye.update(gl, scene);
     seen.forEach((o, i) => (o.visible = before[i]));
-    const maker = new PMREMGenerator(gl);
-    const env = maker.fromCubemap(target.texture).texture;
-    for (const x of Object.values(m)) {
-      x.envMap = env;
-      x.envMapIntensity = 1.25;
-      x.needsUpdate = true;
-    }
+    // Writes into the texture the materials already hold. (The types wrongly ask for a cube here.)
+    maker.fromCubemap(target.texture, env as WebGLCubeRenderTarget);
     maker.dispose();
     target.dispose();
-    onCaptured(env);
   }, -8);
 
+  const g = assets.machine;
   return (
     <group ref={root} position={MACHINE}>
-      <mesh geometry={g.cradle} material={m.dark} castShadow receiveShadow />
-      <mesh geometry={g.rollers} material={m.steel} castShadow receiveShadow />
+      <mesh geometry={g.claws} material={rock} castShadow receiveShadow />
+      <group ref={halo}>
+        <mesh geometry={g.halo} material={rock} castShadow receiveShadow />
+      </group>
       <group ref={ring}>
         <mesh geometry={g.ring} material={m.steel} castShadow receiveShadow />
-        <mesh geometry={g.blades} material={m.dark} castShadow receiveShadow />
-        <instancedMesh ref={ticks} args={[undefined, undefined, 120]} material={m.dark} frustumCulled={false}>
-          <boxGeometry args={[0.0035, 0.02, 0.002]} />
-        </instancedMesh>
-        <instancedMesh ref={bolts} args={[undefined, undefined, 24]} material={m.dark} frustumCulled={false}>
-          <cylinderGeometry args={[0.011, 0.011, 0.012, 6]} />
-        </instancedMesh>
+        <mesh geometry={g.teeth} material={m.dark} castShadow receiveShadow />
       </group>
-      <group ref={inner} position-z={-0.16}>
-        <mesh material={m.bronze} castShadow>
-          <torusGeometry args={[1.12, 0.018, 20, 200]} />
-        </mesh>
-        {[0, 1, 2].map((i) => (
-          <group key={i} rotation-z={(i / 3) * Math.PI * 2}>
-            <mesh material={m.bronze} position-y={1.12} castShadow>
-              <boxGeometry args={[0.12, 0.055, 0.06]} />
-            </mesh>
-          </group>
-        ))}
+      <group ref={middle}>
+        <mesh geometry={g.middle} material={m.bronze} castShadow receiveShadow />
       </group>
-      <Cube env={m.steel} />
-      <mesh ref={voidBox} renderOrder={4}>
-        <boxGeometry args={[0.965, 0.965, 0.965]} />
-        <meshBasicMaterial color="#000000" transparent opacity={0} side={BackSide} depthWrite={false} toneMapped={false} />
-      </mesh>
+      <group ref={inner}>
+        <mesh geometry={g.inner} material={m.bronze} castShadow receiveShadow />
+      </group>
+      <group ref={cube}>
+        <Cube env={m.steel} />
+      </group>
     </group>
   );
 }
@@ -300,7 +242,7 @@ function Cube({ env }: { env: MeshStandardMaterial }) {
     [],
   );
   useFrame(({ clock, size, viewport }) => {
-    const e = extracted();
+    const e = emptied();
     const light = 1 - smooth(0.36, 0.66, e);
     dust.uniforms.uTime.value = clock.elapsedTime;
     dust.uniforms.uGone.value = smooth(0, 1, e / 0.36);

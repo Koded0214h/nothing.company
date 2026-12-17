@@ -6,6 +6,7 @@ import {
   PerspectiveCamera, ShaderMaterial, Vector3, WebGLRenderTarget,
 } from "three";
 import type { Assets } from "./assets";
+import { DIVE, film, opening } from "./state";
 import { ATLAS, BLOCKS, HALL, SLOT, SUN, SUN_LIGHT, WELL, faceAxes, layout, type Surface } from "./room.ts";
 
 export const sunDirection = new Vector3(...SUN);
@@ -78,10 +79,25 @@ const COMMON = /* glsl */ `
     return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
   }
   float fbm(vec2 p) { return noise(p) * 0.5 + noise(p * 2.1 + 7.0) * 0.27 + noise(p * 4.3 + 3.0) * 0.15 + noise(p * 9.1) * 0.08; }
-  vec3 kitDetail;`;
+  vec3 kitDetail;
+  /** Rings on the wet floor where drops land. */
+  vec2 ripples(vec2 p, float t) {
+    vec2 sum = vec2(0.0);
+    for (int k = 0; k < 2; k++) {
+      vec2 q = p * (k == 0 ? 1.1 : 1.7) + float(k) * 5.3;
+      vec2 cell = floor(q);
+      float s = hash2(cell + float(k) * 17.0);
+      float age = fract(t * (0.22 + s * 0.16) + s * 9.0);
+      vec2 d = fract(q) - 0.5 - (vec2(hash2(cell + 3.1), hash2(cell + 8.7)) - 0.5) * 0.5;
+      float r = length(d);
+      float ring = sin((r - age * 0.42) * 85.0) * smoothstep(0.055, 0.0, abs(r - age * 0.42)) * (1.0 - age) * smoothstep(0.0, 0.06, age);
+      sum += d / max(r, 0.001) * ring * smoothstep(0.5, 0.4, r);
+    }
+    return sum;
+  }`;
 
 /** Baked light, scanned concrete, and relief lit from where the light really comes from. */
-function concrete(assets: Assets, floor: boolean, mirror?: { texture: { value: unknown }; matrix: { value: Matrix4 } }) {
+function concrete(assets: Assets, floor: boolean, mirror?: { texture: { value: unknown }; matrix: { value: Matrix4 }; time: { value: number } }) {
   const m = new MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, lightMap: assets.light, lightMapIntensity: 2.4 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
@@ -90,12 +106,13 @@ function concrete(assets: Assets, floor: boolean, mirror?: { texture: { value: u
       uTile: { value: floor ? 3.4 : 2.7 },
       uMirror: mirror?.texture ?? { value: null },
       uMirrorMatrix: mirror?.matrix ?? { value: new Matrix4() },
+      uTime: mirror?.time ?? { value: 0 },
     });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vAt;\nvarying vec3 vFace;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nvAt = position;\nvFace = normal;");
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", `#include <common>\n${COMMON}\n${floor ? "uniform sampler2D uMirror;\nuniform mat4 uMirrorMatrix;" : ""}`)
+      .replace("#include <common>", `#include <common>\n${COMMON}\n${floor ? "uniform sampler2D uMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uTime;" : ""}`)
       .replace(
         "#include <map_fragment>",
         /* glsl */ `
@@ -130,6 +147,7 @@ function concrete(assets: Assets, floor: boolean, mirror?: { texture: { value: u
         "#include <normal_fragment_maps>",
         /* glsl */ `
         vec2 bump = (kitDetail.rg * 2.0 - 1.0) * ${floor ? "0.35" : "1.1"};
+        ${floor ? "vec2 rings = ripples(vAt.xz, uTime) * smoothstep(22.0, 6.0, distance(cameraPosition, vAt));\n        bump += rings * 0.55;" : ""}
         vec3 tangent = side.x > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0);
         vec3 up = side.y > 0.5 ? vec3(0, 0, 1) : vec3(0, 1, 0);
         vec3 relief = normalize(face + tangent * bump.x + up * bump.y);
@@ -153,7 +171,7 @@ function concrete(assets: Assets, floor: boolean, mirror?: { texture: { value: u
         "#include <opaque_fragment>",
         /* glsl */ `
         vec4 spot = uMirrorMatrix * vec4(vAt, 1.0);
-        vec2 where = spot.xy / spot.w + relief.xz * 0.05;
+        vec2 where = spot.xy / spot.w + relief.xz * 0.05 + rings * 0.03;
         vec3 eye = normalize(cameraPosition - vAt);
         float blur = roughnessFactor * 7.0;
         vec3 seen = vec3(0.0);
@@ -175,12 +193,13 @@ function useMirror(resolution: number) {
     const target = new WebGLRenderTarget(resolution, Math.round(resolution * 0.5625), {
       type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, samples: 0,
     });
-    return { target, camera: new PerspectiveCamera(), texture: { value: target.texture as unknown }, matrix: { value: new Matrix4() } };
+    return { target, camera: new PerspectiveCamera(), texture: { value: target.texture as unknown }, matrix: { value: new Matrix4() }, time: { value: 0 } };
   }, [resolution]);
   useEffect(() => () => mirror.target.dispose(), [mirror]);
   return mirror;
 }
 
+const unseen = new MeshStandardMaterial({ colorWrite: false, depthWrite: false });
 const up = new Vector3();
 const aim = new Vector3();
 
@@ -223,6 +242,10 @@ export function Hall({ assets, mirrorSize, shadow }: { assets: Assets; mirrorSiz
 
   useFrame(({ gl, camera }) => {
     const c = mirror.camera;
+    mirror.time.value = film.rain;
+    // Nobody can see the hall from inside the vault.
+    gl.shadowMap.autoUpdate = film.v <= DIVE;
+    if (film.v > DIVE || !opening.real) return;
     if (!floor.current || !(camera instanceof PerspectiveCamera)) return;
     camera.updateMatrixWorld();
     c.position.set(camera.position.x, -camera.position.y, camera.position.z);
@@ -263,12 +286,18 @@ export function Hall({ assets, mirrorSize, shadow }: { assets: Assets; mirrorSiz
         shadow-mapSize={[shadow, shadow]}
         shadow-bias={-0.0009}
         shadow-normalBias={0.06}
-        shadow-radius={3}
+        shadow-radius={1.5}
       >
         <orthographicCamera attach="shadow-camera" args={[-9, 9, 17, -17, 5, 120]} />
       </directionalLight>
       <SunTarget light={sun} />
       <Dust />
+      {/* Seen only by the sun: keeps it from creeping under the far wall. */}
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * (SLOT.half + 5), 8, HALL.far - 1.2]} material={unseen} castShadow>
+          <boxGeometry args={[10, 24, 2]} />
+        </mesh>
+      ))}
     </>
   );
 }

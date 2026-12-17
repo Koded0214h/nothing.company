@@ -1,5 +1,5 @@
 import { smooth } from "./path";
-import { extracted, film } from "./state";
+import { DIVE, extracted, film } from "./state";
 
 /** Room tone made from filtered noise. The machine takes it away with everything else. */
 let stop: (() => void) | null = null;
@@ -44,8 +44,10 @@ export function setSound(on: boolean) {
     const t = ctx.currentTime;
     const spin = Math.min(1, Math.abs(film.spin) / 2.5);
     const left = film.p < 0.8 ? 1 - smooth(0.66, 1, extracted()) : smooth(0.86, 0.93, film.p) + (1 - smooth(0.66, 1, extracted()));
-    master.gain.setTargetAtTime(0.5 * Math.min(1, left), t, 0.25);
-    ring.gain.setTargetAtTime(spin * 5, t, 0.2);
+    // Inside the void there is no sound at all, until it eats.
+    const inside = smooth(0.02, DIVE, film.v);
+    master.gain.setTargetAtTime(0.5 * Math.min(1, left * (1 - inside) + film.gulp), t, 0.25);
+    ring.gain.setTargetAtTime(Math.max(spin, film.gulp) * 5, t, 0.2);
     steel.gain.setTargetAtTime(spin * 0.35, t, 0.2);
   }, 80);
   stop = () => {

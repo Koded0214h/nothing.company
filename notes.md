@@ -4,7 +4,8 @@ One section per module: what it does, where it lives, and what to know before ch
 The film's plan is in `treatment.md`. `PRD.md` is the original campus brief.
 
 **Status**
-- `/` is the scroll film. Its first room, the hall and the extractor, is built. The other scenes in `treatment.md` are not.
+- `/` is the scroll film. Two places are built: the hall with the extractor, and the white vault inside the void. The other scenes in `treatment.md` are not.
+- Live at https://nothing-company.vercel.app. `vercel deploy --prod` updates it.
 - `/campus` is the earlier walk-around prototype, kept for reference. Modules 1 to 11 describe it.
 
 ## Run it
@@ -23,17 +24,34 @@ The film's plan is in `treatment.md`. `PRD.md` is the original campus brief.
 | `room.ts` | The hall as plain boxes, plus the sun and sky. Read by both the light tool and the renderer |
 | `path.ts` | Where the camera and visitor are at each point in the scroll |
 | `script.ts` | Every word on screen, and when it shows |
-| `Film.tsx` | Scroll, controls, titles and quality levels |
+| `Film.tsx` | Camera, controls, titles, quality levels, and `Warm`, which gets shaders and models ready |
+| `scroll.ts` | Lenis and GSAP: the one clock that moves the scroll and then draws the picture |
+| `Draft.tsx` | The opening: the hall drawn in dust as it loads, put together, then made real |
+| `Loading.tsx` | The figure, the line and the task while loading. Also sent by the server, so it shows at once |
 | `Hall.tsx` | Concrete, floor reflections, sky, sun and dust |
-| `Machine.tsx` | The extractor: ring, cube and what leaves it |
-| `Visitor.tsx` | The figure in the coat |
-| `Lens.tsx` | Haze, focus, bloom, colour and grain |
+| `Machine.tsx` | The extractor: three rings, the cube, the stone halo, and the void's size and place |
+| `Traveller.tsx` | The hooded figure: stride, swinging cloak, staff and lantern |
+| `Wonders.tsx` | The stone giants, floating rubble and rain |
+| `Vault.tsx` | The white place inside the void: the brain, heart and eye (`RELICS`), the fourteen floating things (`THINGS`), their materials (`LOOKS`), and the word dust |
+| `Eater.tsx` | "What should we take away?" Words stay on the page and are never sent or stored |
+| `Lens.tsx` | Haze, the void bending light, focus, bloom, colour and grain |
 | `sound.ts` | Generated room tone, off until switched on |
 
 - **Controls:** scroll to move, hold E or drag the ring at the machine, V to switch perspective in the first half.
 - **After changing `room.ts`**, run `node tools/light.ts 96` to recalculate the light. It took 11 minutes on an overheating Mac. Use `24` for a quick preview.
-- `node tools/figure.ts` rebuilds the figure. `node tools/textures.mjs <folder>` converts the scans.
-- **Not checked yet:** frame rate, phones, Firefox and Safari.
+- **Loading:** `assets.ts` hands out empty shells, so the whole scene exists at once and its shaders compile while files download. `fill` then puts the real data in. `Draft.tsx` shows each piece when its files are in (`NEEDS`), and its words are `tasks` in `script.ts`.
+- **Opening:** `opening` in `state.ts`. `fly` moves the camera in from outside, and `front` is how many metres away the real picture starts. Scrolling is locked until it ends. Trying to scroll speeds it up.
+- **Scroll** runs 0 to 1 and is split by `SPLIT` in `state.ts`: `film.p` is the hall, `film.v` the vault. `script.ts` counts 0 to 1 for the hall and 1 to 2 for the vault.
+- **Models:** run these in order. Blender must be 4.2, the last version that supports this Mac's graphics card. Here that is `/Applications/Blender 2.app`.
+  1. `node tools/sculpt.ts` makes the giants, the heart, and the bare body.
+  2. `"/Applications/Blender 2.app/Contents/MacOS/Blender" -b --factory-startup -P tools/blender/traveller.py` drapes the cloth. It takes several minutes. Set `FILM_CACHE` to a folder to reuse finished pieces.
+  3. The same command with `tools/blender/machine.py` makes the machine, halo, rubble and lantern, and with `tools/blender/artifacts.py` the brain, the eye and the fourteen things in the vault. Add `-- picture.png` to any of them for a preview.
+  4. The same command with `tools/blender/lighten.py`, always last. It removes detail nobody can see: the hall went from 1.8 million triangles a frame to just under 1 million.
+- **New vault object:** add a function to `artifacts.py`, list it in `THINGS` there, rerun it, then add it to `THINGS` in `Vault.tsx`.
+- `node tools/textures.mjs <folder>` converts the scans.
+- **Gotcha:** never hide a light. Changing the number of lights makes the browser rebuild every shader. `Warm` in `Film.tsx` compiles them all and draws each once, out of sight. It must use the same lights, attributes and targets as the real thing, or the browser builds a second version and the opening freezes.
+- **To do:** rerun `node tools/light.ts 96`. The giants were added to `room.ts` after the last bake, so walls and floor do not yet carry their soft shadows.
+- **Not checked yet:** real phones, Firefox and Safari.
 - **Credits:** Concrete Wall 007, Concrete Floor 02, Metal Plate 02 and Kloppenheim 06 (Pure Sky), all from Poly Haven, CC0.
 
 ## Module 1: App shell (`src/app/campus`)

@@ -40,8 +40,20 @@ export const BLOCKS: Block[] = [
   { min: [3.5, 0, -15.5], max: [4.2, 0.46, -9], surface: "step", skip: ["-y"] },
 ];
 
+/** The colossi: what was taken from each, where they stand, and which way they look. */
+export const COLOSSUS = 3.5;
+export const COLOSSI: { part: "mind" | "heart" | "middle"; at: V3; turn: number }[] = (
+  [["mind", "middle", -6.75], ["heart", "mind", -12.25], ["middle", "heart", -17.75], ["mind", "middle", -23.25], ["heart", "mind", -36.75]] as const
+).flatMap(([left, right, z]) => [
+  { part: left, at: [-5.35, 0, z] as V3, turn: -Math.PI / 2 - 0.85 },
+  { part: right, at: [5.35, 0, z] as V3, turn: Math.PI / 2 + 0.85 },
+]);
+
 /** Blocks light in the bake, drawn elsewhere. */
-export const OCCLUDERS: { min: V3; max: V3 }[] = [{ min: [-0.35, 0.3, -32], max: [0.35, 2.3, -31.4] }];
+export const OCCLUDERS: { min: V3; max: V3 }[] = COLOSSI.flatMap(({ at: [x, , z] }) => [
+  { min: [x - 0.75, 0, z - 0.75] as V3, max: [x + 0.75, 3.9, z + 0.75] as V3 },
+  { min: [x - 0.6, 3.9, z - 0.5] as V3, max: [x + 0.6, 6, z + 0.5] as V3 },
+]);
 
 const norm = (v: V3): V3 => {
   const l = Math.hypot(...v);
